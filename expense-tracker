@@ -1,0 +1,133 @@
+import streamlit as st
+import pandas as pd
+import matplotlib.pyplot as plt
+import os
+from io import StringIO
+
+# --- Configuration and Data Loading ---
+st.set_page_config(page_title="Personal Expense Tracker", layout="wide")
+
+DATA_FILE = "expenses.csv"
+CATEGORIES = ["Food", "Transport", "Shopping", "Bills", "Entertainment", "Other"]
+
+# Function to load data from a CSV file or create a new one
+def load_data():
+    """Loads data from a CSV file. If the file doesn't exist, it creates a new one with headers."""
+    if os.path.exists(DATA_FILE):
+        df = pd.read_csv(DATA_FILE)
+    else:
+        # Using StringIO to create an empty DataFrame directly without a physical file
+        empty_csv = StringIO("Date,Category,Amount\n")
+        df = pd.read_csv(empty_csv)
+    return df
+
+# Function to save data to the CSV file
+def save_data(df):
+    """Saves the given DataFrame to the CSV file."""
+    df.to_csv(DATA_FILE, index=False)
+
+# Load the initial data
+df_expenses = load_data()
+
+# --- Main Application Layout ---
+st.title("💸 Enhanced Personal Expense Tracker")
+st.markdown("Record, visualize, and manage your personal expenses with ease.")
+st.write("---")
+
+# --- Expense Input Form (in a sidebar) ---
+st.sidebar.header("Add New Expense")
+
+with st.sidebar.form(key="expense_form", clear_on_submit=True):
+    date = st.date_input("Date")
+    category = st.selectbox("Category", options=CATEGORIES)
+    amount = st.number_input("Amount ($)", min_value=0.01, format="%.2f")
+    
+    submit_button = st.form_submit_button(label="Add Expense")
+
+# Handle form submission
+if submit_button:
+    # Create a new DataFrame for the new entry
+    new_expense = pd.DataFrame([{"Date": date, "Category": category, "Amount": amount}])
+    
+    # Append the new entry to the existing data
+    df_expenses = pd.concat([df_expenses, new_expense], ignore_index=True)
+    
+    # Save the updated DataFrame
+    save_data(df_expenses)
+    
+    st.success("Expense added successfully!")
+    st.rerun()
+
+# --- Data Display and Deletion ---
+st.header("Expense Data")
+if df_expenses.empty:
+    st.info("No expenses recorded yet. Add some using the form on the left!")
+else:
+    # Add an index column for easier deletion
+    df_expenses_display = df_expenses.copy()
+    df_expenses_display.insert(0, 'ID', range(len(df_expenses_display)))
+    
+    col1, col2 = st.columns([0.7, 0.3])
+    
+    with col1:
+        st.dataframe(df_expenses_display, use_container_width=True)
+
+    with col2:
+        st.subheader("Delete Expense")
+        with st.form(key="delete_form"):
+            row_to_delete = st.number_input(
+                "Enter the ID of the expense to delete",
+                min_value=0,
+                max_value=len(df_expenses)-1,
+                step=1
+            )
+            delete_button = st.form_submit_button(label="Delete")
+
+            if delete_button:
+                # Get the index from the user input
+                delete_index = row_to_delete
+                
+                # Check if the index is valid
+                if 0 <= delete_index < len(df_expenses):
+                    # Drop the row and reset the index
+                    df_expenses = df_expenses.drop(index=delete_index).reset_index(drop=True)
+                    save_data(df_expenses)
+                    st.success(f"Expense with ID {delete_index} has been deleted.")
+                    st.rerun()
+                else:
+                    st.error("Invalid ID entered. Please try again.")
+
+    st.write("---")
+    st.header("Expense Visualizations")
+
+    # --- Pie Chart for Category Breakdown ---
+    st.subheader("Spending by Category")
+    
+    # Group by category and sum the amounts
+    category_spending = df_expenses.groupby("Category")["Amount"].sum().sort_values(ascending=False)
+    
+    if not category_spending.empty:
+        fig1, ax1 = plt.subplots(facecolor='none')
+        ax1.pie(category_spending, labels=category_spending.index, autopct='%1.1f%%', startangle=90)
+        ax1.axis('equal')  # Equal aspect ratio ensures that pie is drawn as a circle.
+        st.pyplot(fig1)
+
+    # --- Bar Chart for Spending Over Time ---
+    st.subheader("Daily Spending")
+    
+    # Convert 'Date' column to datetime objects
+    df_expenses['Date'] = pd.to_datetime(df_expenses['Date'])
+    
+    # Group by date and sum the amounts
+    daily_spending = df_expenses.groupby(df_expenses['Date'].dt.date)["Amount"].sum()
+    
+    if not daily_spending.empty:
+        fig2, ax2 = plt.subplots(figsize=(10, 6), facecolor='none')
+        ax2.bar(daily_spending.index.astype(str), daily_spending.values, color='skyblue')
+        ax2.set_xlabel("Date")
+        ax2.set_ylabel("Total Amount ($)")
+        ax2.set_title("Total Spending Per Day")
+        plt.xticks(rotation=45, ha='right')
+        plt.tight_layout()
+        st.pyplot(fig2)
+ 
